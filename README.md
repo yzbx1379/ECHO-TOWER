@@ -115,7 +115,7 @@ node test/gen.test.cjs            # 12,950 项断言：可解性 + 每层≥50�
 node test/sim.test.cjs            # 端到端：3 种子真实爬塔通关 F100 → F101
 node test/combat.test.cjs         # 20 项：真实 6~8 HP 的减伤/闪避/复活/失败结算
 node test/echo.test.cjs           # 36 项：回声重演核心机制（此前零直接断言）
-node test/dom-stub.cjs            # UI 冒烟 + 调试关闭 + 色盲组号绘制分支
+node test/dom-stub.cjs            # UI 冒烟 + 调试关闭 + 色盲组号 + 无障碍/键盘护栏
 node test/dom-stub.cjs --debug      # 调试模式（localStorage 通路）
 node test/dom-stub.cjs --url-debug  # 调试模式（URL ?debug=1 通路）
 node test/static.test.cjs         # 101 项：清单双向比对 + SW 版本化 + 许可/存储收敛 + PNG 图标
@@ -128,7 +128,7 @@ npm run test:survival          # 观测工具（非门禁）：真实 HP 下机�
 以及 LICENSE / package.json / lock root / README 四处许可声明一致。浏览器侧新增探针一律独立文件
 （`test:sw` / `test:perf`），不再往 `smoke.cjs` 里堆。
 
-> 质检口径：以上为**代码检测结果**（gen 12950/12950、combat 20 项真实 HP 回归、echo 36 项回声重演、dom-stub 68/80/80、static 101/101）；另在 Chromium headless 跑 `npm run smoke:browser`，**28/28 通过、控制台零错误**——含 Worker 生成层确定性、http 换层预取命中、`file://` 双击兜底、灰度滤镜、三档分辨率、触屏虚拟按键、390 宽小字号、SW 版本化缓存与离线 reload 九类实测；并留存 `?debug=1`、`grayscale(1)`、门/板徽记专项与小字号放大截图。灰度下组号徽记局部 `min=8 / max=245 / spread=237`，三分辨率横向溢出均为 0，小字号已统一 11px + 深色衬底。**第五轮修掉一个真 bug**：`damagePlayer` 扣血后 `recalcStats()` 把 HP 夹到至少 1，致死判定在其后，导致玩家永不死亡、复活与失败结算失效，现改用扣血后的 `lethal` 判定。**第六轮**：`npm run test:survival` 给出真实 HP 生存基线（3 种子死亡楼层 `[3, 2, 2]`、均值 2.3），但 **3/3 种子死亡前都超过 5000 回合**（内层 guard 上限 8000），属于机器人卡关后持续挨打，**不构成真人难度证据，因此不调整任何平衡数值**；真实平衡性仍需人工试玩。口径仍是「代码检测 + 真浏览器实测通过」，不写作「达标」。
+> 质检口径：以上为**代码检测结果**（gen 12950/12950、combat 20 项真实 HP 回归、echo 36 项回声重演、dom-stub 86/98/98、static 101/101）；另在 Chromium headless 跑 `npm run smoke:browser`，**28/28 通过、控制台零错误**——含 Worker 生成层确定性、http 换层预取命中、`file://` 双击兜底、灰度滤镜、三档分辨率、触屏虚拟按键、390 宽小字号、SW 版本化缓存与离线 reload 九类实测；并留存 `?debug=1`、`grayscale(1)`、门/板徽记专项与小字号放大截图。灰度下组号徽记局部 `min=8 / max=245 / spread=237`，三分辨率横向溢出均为 0，小字号已统一 11px + 深色衬底。**第五轮修掉一个真 bug**：`damagePlayer` 扣血后 `recalcStats()` 把 HP 夹到至少 1，致死判定在其后，导致玩家永不死亡、复活与失败结算失效，现改用扣血后的 `lethal` 判定。**第六轮**：`npm run test:survival` 给出真实 HP 生存基线（3 种子死亡楼层 `[3, 2, 2]`、均值 2.3），但 **3/3 种子死亡前都超过 5000 回合**（内层 guard 上限 8000），属于机器人卡关后持续挨打，**不构成真人难度证据，因此不调整任何平衡数值**；真实平衡性仍需人工试玩。口径仍是「代码检测 + 真浏览器实测通过」，不写作「达标」。
 
 **第八轮（2026-11-11，CI 报错修复）**：CI 的「Node 测试」job 失败，原始日志定位到 `dom-stub.cjs:288` 找不到中文「开始攀登」按钮。根因是上一轮把 CI 的 Node 从 20 升到 22 后，Node 22 的全局 `navigator` 在 Linux runner 上是**只读属性**，`dom-stub` 的语言桩赋值被 `catch` 吞掉，`navigator.language='en-US'` 使 i18n 自动切英文；本机 Windows 的 Node 22 该属性可写且为 `zh-CN`，因此本地从未复现。修法：在桩里预置 `echoTower.lang='zh'`（i18n 优先读 localStorage，完全绕过宿主 navigator），并加一条断言锁定中文界面。已用「只读 navigator + en-US」场景**先复现、再验证**三种模式全绿。CI 的 Node.js 20 / ubuntu-latest 迁移提示属平台 notice，不是项目错误。
 
@@ -179,6 +179,26 @@ level 对象身份，防止同一页面换一局显示上一局地图（碰撞�
 ## ♿ 色盲友好
 
 碎片（菱形）、宝箱（横箱）、未解锁出口（圆+叉）、栅栏门（竖栏）、压力板（圆环）、箭头（三角）、传送门（圆）、相位墙（虚线框）、尖刺（锯齿）本就有形状区分。唯一曾只靠色相关联的是**栅栏门与压力板的分组**（4 种组色），现在两者叠加一致的 **1–4 组号数字徽记**，灰度下也能判断哪块板开哪扇门，组色退为辅助线索。**灰度实测**：注入 `grayscale(1)` 后真实画面有效灰阶 9~11 档、亮度 spread 197~237（随该局随机 seed 波动；自动化门槛 levels≥8 / spread≥100）；专项探针把一对门/板放到出生点旁单独渲染，徽记区域灰度后 `min=8 / max=245 / spread=237`，截图目视确认数字 `1/2/3` 清晰、无重叠遮挡。
+
+## ⌨️ 键盘与读屏可用性
+
+游戏主体是 Canvas，但**所有菜单都是真实 DOM**，因此键盘与读屏这两条路径是完整可用的：
+
+| 能力 | 实现 |
+|---|---|
+| 焦点可见 | 全局 `:focus-visible` 描边（键盘导航时高亮，鼠标点击不出现轮廓） |
+| 菜单可用键盘操作 | Tab 移动焦点、空格/回车激活按钮；输入泵在焦点落到 `button/a` 时**不再抢走**空格与回车（否则原生激活会被 `preventDefault` 取消） |
+| 文本输入不被吞 | 焦点在 `input/textarea/select/contenteditable` 时输入泵完全让行——存档码框里可以正常手打 `w/a/s/d/空格` |
+| 弹窗语义 | `#modal-layer` 为 `role="dialog"` + `aria-modal="true"` + `aria-label`；打开即自动聚焦首个可操作控件，关闭后焦点归还来源元素 |
+| 焦点陷阱 | Tab / Shift+Tab 在对话框内循环，不会跑到背后的游戏界面 |
+| Esc 语义分级 | 帮助 / 商店 / 暂停 / 存档码 → Esc 关闭；**天赋三选一与结算** → Esc 被吞掉但不关闭（避免误触跳过成长或跳过终局选择） |
+| 状态播报 | 提示条与楼层横幅为 `aria-live="polite"`；生命值容器带 `aria-label="生命 5/6"` |
+| 画布描述 | `canvas#game` 为 `role="img"`，`aria-label` 每层更新（楼层 / 群系 / 是否 BOSS / 本层目标） |
+| 触屏按键可读 | 虚拟方向键与动作键均有中文/英文 `aria-label`，容器为 `role="group"`；小地图是 `role="button"` + `tabindex="0"`，回车/空格可唤出菜单 |
+
+触屏布局与按键显隐现在由**同一个判定**驱动：`ui.js` 的 `coarsePointer()`（综合 `pointer: coarse` / `maxTouchPoints` / `ontouchstart`）在 `<html>` 上打 `touch-ui` 类，CSS 消费该类。旧实现脚本看 `ontouchstart`、样式看 `pointer: coarse`，在触屏笔记本上会出现「按键显示了、布局却按桌面排」的错位。
+
+> 这组行为由 `dom-stub.cjs` 的 15 条断言锁定（对话框语义 / Esc 分级 / 输入框放行 / 按钮空格放行 / 触屏判定三方一致 / 画布与 live region 标签）。
 
 ## 🛠 开发说明
 

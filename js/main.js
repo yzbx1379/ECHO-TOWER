@@ -119,6 +119,13 @@
     mctx = document.getElementById('minimap').getContext('2d')
     C.setupCanvas(canvas)
     C.bindInput(canvas)
+    // 画布语义：作为图像暴露给读屏，名称随楼层更新（见 setCanvasLabel）
+    try {
+      canvas.setAttribute('role', 'img')
+      canvas.setAttribute('aria-label', L.t('回声之塔'))
+    } catch (e) {
+      /* DOM 桩忽略 */
+    }
     if (DEBUG) {
       window.addEventListener('keydown', onDebugKey)
       window.__echoDebug = {
@@ -204,6 +211,7 @@
       en ? '🌐 中文' : '🌐 English',
       () => {
         window.EchoLang.set(window.EchoLang.isEN() ? 'zh' : 'en')
+        UI.refreshA11yLabels()
         titleScreen()
       },
       'ghost',
@@ -391,6 +399,23 @@
     root.querySelector('#cls-back').onclick = titleScreen
   }
 
+  /* ---------------- 画布的可访问名称 ----------------
+   * Canvas 对读屏软件是不透明的，这里把「当前层 / 是否 BOSS / 目标」写进 aria-label，
+   * 每层更新一次（而非每帧），成本可忽略。 */
+  function setCanvasLabel(level) {
+    if (!canvas || !level) return
+    const en = window.EchoLang.isEN()
+    const boss = D.bossOf(level.floor)
+    const label = en
+      ? `Echo Tower, floor ${level.floor}${boss ? `, boss ${L.tr(boss)}` : `, ${level.biome.en}`}. Collect all shards to open the exit.`
+      : `回声之塔 第 ${level.floor} 层${boss ? `，BOSS「${L.tr(boss)}」` : `，${level.biome.name}`}。收集全部碎片以开启出口。`
+    try {
+      canvas.setAttribute('aria-label', label)
+    } catch (e) {
+      /* DOM 桩 / 老浏览器忽略 */
+    }
+  }
+
   /* ---------------- 开局 / 续爬 ---------------- */
   function makeFx() {
     return {
@@ -414,6 +439,7 @@
       onFloorStart: (level) => {
         // 注意：此回调在 EchoGame.create() 构造期间就会触发，此时模块级 game 尚未赋值，
         // 必须只用 level 参数自带的信息。
+        setCanvasLabel(level)
         const en = window.EchoLang.isEN()
         const fl = level.floor
         const b = D.bossOf(fl)
@@ -476,6 +502,7 @@
   function enterPlay() {
     state = 'playing'
     document.getElementById('screen-root').classList.add('hidden')
+    setCanvasLabel(game.level)
     UI.updateHUD(game)
     A.startMusic(game.level.biome)
     const en = window.EchoLang.isEN()
@@ -554,7 +581,9 @@
         continue
       }
       if (act.action === 'pause') {
-        if (!UI.modalOpen) openPause()
+        // Esc/P：有弹窗时先关弹窗（键盘用户不必靠 Tab 找按钮），否则开关暂停菜单
+        if (UI.modalOpen) UI.handleModalEsc()
+        else openPause()
         continue
       }
       if (UI.modalOpen) continue
@@ -628,6 +657,14 @@
 
   window.addEventListener('echo-open-menu', () => {
     if (state === 'playing' && game && !game.over && !UI.modalOpen) openPause()
+  })
+  /* 切到后台标签页时静音（WebAudio 不会自动停），回到前台恢复用户原本的静音设置 */
+  document.addEventListener('visibilitychange', () => {
+    try {
+      A.setMuted(document.hidden ? true : !!meta.muted)
+    } catch (e) {
+      /* ignore */
+    }
   })
   window.addEventListener('DOMContentLoaded', boot)
 })()

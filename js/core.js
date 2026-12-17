@@ -165,14 +165,48 @@
   const held = { action: null, next: 0 }
   const REPEAT_DELAY = 240,
     REPEAT_RATE = 125
+
+  /* ---------------- 键盘作用域守卫 ----------------
+   * 输入泵挂在 window 上并对映射键 preventDefault，若不区分焦点来源会有两个真实回归：
+   *   1) 存档码 textarea 里手动输入 w/a/s/d/空格 会被吞掉（浏览器默认行为被阻止）；
+   *   2) Tab 聚焦按钮后按空格/回车，原生激活被 preventDefault 取消 → 纯键盘无法操作菜单。
+   * 因此：可编辑元素内的按键一律放行；空格/回车落在原生可激活元素上时也交还给浏览器。 */
+  function tagOf(e) {
+    const t = e && e.target
+    if (!t) return ''
+    return String(t.tagName || t.tag || '').toUpperCase()
+  }
+  function isEditableTarget(e) {
+    const tag = tagOf(e)
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true
+    const t = e && e.target
+    return !!(t && t.isContentEditable)
+  }
+  function isNativeActivationTarget(e) {
+    const tag = tagOf(e)
+    if (tag === 'BUTTON' || tag === 'A') return true
+    const t = e && e.target
+    try {
+      return !!(t && typeof t.getAttribute === 'function' && t.getAttribute('role') === 'button')
+    } catch (err) {
+      return false
+    }
+  }
+
   function bindInput(canvas) {
     window.addEventListener('keydown', (e) => {
+      // 文本输入：不拦截、不入队，保证粘贴/输入框可用。
+      // 唯一例外是 Esc —— 它不产生文本，且对话框内「Esc 关闭」是通用预期；
+      // 若一并放行，焦点停在存档码输入框时弹窗就关不掉了。
+      if (isEditableTarget(e) && e.code !== 'Escape') return
       if (e.repeat) {
         if (KEYMAP[e.code]) e.preventDefault()
         return
       }
       const a = KEYMAP[e.code]
       if (a) {
+        // 空格(等待)/回车(确认) 在按钮/链接上属于原生激活，不能被游戏抢走
+        if ((a === 'wait' || a === 'confirm') && isNativeActivationTarget(e)) return
         e.preventDefault()
         keysDown.add(a)
         pressQueue.push({ action: a, shift: e.shiftKey || keysDown.has('shift') })

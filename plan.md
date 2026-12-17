@@ -292,3 +292,12 @@ npm run test:perf                 # 渲染性能护栏 3 项
 | 2026-11-13 | 📐 DESIGN.md 相撞/击碎回尘数值与实现对齐(4~8、无金币);更正「floor>100 越界」误判(无尽模式合法) |
 | 2026-11-13 | 🌐 修 4 处英文模式中文残留 + 新增 test/i18n.test.cjs 护栏(65 处中文零未翻译,负例自检有效) |
 | 2026-11-13 | 📊 项数:dom-stub 57/69/69→68/80/80;存档码体积 1000步23.8KB / 8000步187.9KB 如实记录不压缩 |
+| 2026-12-17 | 🖐 第四轮全项目复查(只读):确认 9 轮迭代后工程化已很完善,定位 5 处真实缺口——① `bindInput` 在 window 上 preventDefault 且不区分焦点来源(存档码输入框打字被吞、Tab 聚焦按钮后空格/回车点不动);② Esc 无法关闭任何模态框;③ 模态框无 dialog 语义/焦点管理;④ 触屏判定 JS 用 `ontouchstart`、CSS 用 `(pointer: coarse)`,混合设备上按键与布局错位;⑤ Canvas 对读屏完全无描述 |
+| 2026-12-17 | ⌨️ **键盘作用域守卫**(core.js):新增 `isEditableTarget` / `isNativeActivationTarget`,输入框内按键一律放行,空格/回车落在 button/a/`[role=button]` 时交还浏览器做原生激活;游戏区域按键行为不变。**例外:Escape 在输入框内仍放行**——它不产生文本,是弹窗的通用取消键,若一并吞掉则焦点停在存档码框时弹窗关不掉(真浏览器探针发现的缺口,已修) |
+| 2026-12-17 | 🪟 **模态框语义化**(ui.js):`role=dialog` + `aria-modal` + `aria-label`、打开自动聚焦首个可操作控件、关闭归还焦点、Tab/Shift+Tab 焦点陷阱(用 `onkeydown` 赋值避免跨弹窗累积监听)、Esc 语义分级(`escCloses:false` 用于天赋三选一与结算) |
+| 2026-12-17 | 🐛 **修 help() 丢失暂停菜单**:`onClose` 参数此前被忽略,从暂停进入帮助后回不到暂停;现统一走 `back()` 返回路径;另修 `openSaveIO` 内 `back` 变量与按钮同名导致的重复声明 |
+| 2026-12-17 | 📱 **触屏单一事实源**(ui.js + style.css):`coarsePointer()` 综合 `pointer:coarse`/`maxTouchPoints`/`ontouchstart`,在 `<html>` 打 `touch-ui`;CSS 的 `@media (pointer: coarse)` 块改为 `:where(html.touch-ui)`(权重压回与原 `#id` 选择器一致,保持窄屏层叠顺序不变) |
+| 2026-12-17 | 🔊 **后台静音**(main.js):`visibilitychange` 时静音、回前台恢复 `meta.muted`;画布 `role="img"` + 每层更新 `aria-label`(楼层/群系/BOSS/目标) |
+| 2026-12-17 | ♿ **无障碍静态资源**:`aria-live="polite"` 提示条与横幅、生命值 `aria-label`、虚拟按键中英 `aria-label`(16 条新词条入 i18n DICT)、小地图 `role=button`+`tabindex`+回车/空格唤菜单、`:focus-visible` 描边、`.sr-only` 工具类 |
+| 2026-12-17 | 📊 项数:dom-stub 68/80/80→**86/98/98**(+18 无障碍/键盘断言);gen 12950/12950、sim 3 种子、combat/echo/static/i18n/docs 全绿、lint 0 error/0 warning、format:check 通过 |
+| 2026-12-17 | 🌐 **真浏览器实测闭环**(权限放开后跑通):`npm run smoke:browser` **28/28 通过、控制台零错误**,触屏项确认 `touch-ui` 判定成立(方向 4 / 动作 3 可见且事件进入输入泵);另用一次性探针在 Chromium 实测本轮改动 **17/17**:Tab 聚焦按钮后空格可激活、画布 aria-label 带楼层、Esc 开关暂停、dialog 语义、自动聚焦进弹窗、关闭归还焦点、天赋弹窗 Esc 不关闭、存档码框手打 `wasd` 未被吞、Esc 可关存档码弹窗、连按 12 次 Tab 焦点不出弹窗、live region 生效。探针跑完即删,不留仓库 |

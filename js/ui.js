@@ -21,6 +21,59 @@
     return e
   }
 
+  /* —— 无障碍工具：属性设置全程容错（DOM 桩 / 老浏览器缺 setAttribute 时静默跳过） —— */
+  function setAttrs(node, attrs) {
+    if (!node || typeof node.setAttribute !== 'function') return
+    for (const k in attrs) {
+      const v = attrs[k]
+      try {
+        if (v == null || v === '') node.removeAttribute(k)
+        else node.setAttribute(k, String(v))
+      } catch (e) {
+        /* ignore */
+      }
+    }
+  }
+
+  /* 可聚焦元素：用于模态框自动聚焦与 Tab 焦点陷阱。
+   * DOM 桩的 querySelectorAll 只认 .class/#id，选择器无匹配时返回 []，调用方均已容错。 */
+  const FOCUS_SEL = 'button, [href], input, textarea, select, [tabindex]'
+  function focusables(box) {
+    if (!box || typeof box.querySelectorAll !== 'function') return []
+    let list = []
+    try {
+      list = Array.prototype.slice.call(box.querySelectorAll(FOCUS_SEL))
+    } catch (e) {
+      return []
+    }
+    return list.filter((n) => {
+      if (!n || n.disabled) return false
+      try {
+        if (typeof n.getAttribute === 'function' && n.getAttribute('tabindex') === '-1') return false
+      } catch (e) {
+        /* ignore */
+      }
+      return true
+    })
+  }
+
+  /* 触屏判定：与 CSS 消费的同一个结果（<html class="touch-ui">）。
+   * 旧实现只查 'ontouchstart' in window，与样式表的 (pointer: coarse) 是两套判断，
+   * 触屏笔记本上会出现「按键显示了、布局却按桌面排」的错位。 */
+  function coarsePointer() {
+    try {
+      if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) return true
+    } catch (e) {
+      /* ignore */
+    }
+    try {
+      if (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0) return true
+    } catch (e) {
+      /* ignore */
+    }
+    return typeof window !== 'undefined' && 'ontouchstart' in window
+  }
+
   function init() {
     root = document.getElementById('ui-root')
     root.innerHTML = `
@@ -41,27 +94,34 @@
         </div>
       </div>
       <canvas id="minimap" width="180" height="120"></canvas>
-      <div id="toasts"></div>
-      <div id="banner" class="hidden"></div>
+      <div id="toasts" role="status" aria-live="polite" aria-atomic="false"></div>
+      <div id="banner" class="hidden" role="status" aria-live="polite"></div>
       <div id="modal-layer" class="hidden"></div>
-      <div id="touch-pad" class="hidden">
-        <button data-act="up" class="tp-up">▲</button>
-        <button data-act="left" class="tp-left">◀</button>
-        <button data-act="right" class="tp-right">▶</button>
-        <button data-act="down" class="tp-down">▼</button>
+      <div id="touch-pad" class="hidden" role="group" aria-label="${LANG().t('方向控制')}">
+        <button data-act="up" class="tp-up" aria-label="${LANG().t('向上')}">▲</button>
+        <button data-act="left" class="tp-left" aria-label="${LANG().t('向左')}">◀</button>
+        <button data-act="right" class="tp-right" aria-label="${LANG().t('向右')}">▶</button>
+        <button data-act="down" class="tp-down" aria-label="${LANG().t('向下')}">▼</button>
       </div>
-      <div id="action-pad" class="hidden">
-        <button data-act="attack" class="ap-main">⚔</button>
-        <button data-act="wait">⏳</button>
-        <button data-act="bomb">💥</button>
+      <div id="action-pad" class="hidden" role="group" aria-label="${LANG().t('动作')}">
+        <button data-act="attack" class="ap-main" aria-label="${LANG().t('攻击')}">⚔</button>
+        <button data-act="wait" aria-label="${LANG().t('等待一回合')}">⏳</button>
+        <button data-act="bomb" aria-label="${LANG().t('投掷炸弹')}">💥</button>
       </div>`
     bindTouch()
     // 点击小地图 = 打开游戏菜单（不与键盘 Esc 冲突，移动端也可用）
     const mm = document.getElementById('minimap')
-    if (mm)
-      mm.addEventListener('click', () => {
-        window.dispatchEvent(new CustomEvent('echo-open-menu'))
+    if (mm) {
+      setAttrs(mm, { role: 'button', tabindex: '0', 'aria-label': LANG().t('打开游戏菜单') })
+      const openMenu = () => window.dispatchEvent(new CustomEvent('echo-open-menu'))
+      mm.addEventListener('click', openMenu)
+      mm.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter' || ev.key === ' ') {
+          ev.preventDefault()
+          openMenu()
+        }
       })
+    }
   }
 
   function bindTouch() {
@@ -84,9 +144,64 @@
       pad.addEventListener('pointercancel', stop)
       pad.addEventListener('pointerleave', stop)
     }
-    if ('ontouchstart' in window) {
-      document.getElementById('touch-pad').classList.remove('hidden')
-      document.getElementById('action-pad').classList.remove('hidden')
+    applyTouchMode(coarsePointer())
+    // 混合输入设备（触屏笔记本 / 外接键鼠）切换指针类型时同步布局与按键
+    try {
+      if (window.matchMedia) {
+        const mq = window.matchMedia('(pointer: coarse)')
+        const onChange = () => applyTouchMode(coarsePointer())
+        if (mq.addEventListener) mq.addEventListener('change', onChange)
+        else if (mq.addListener) mq.addListener(onChange)
+      }
+    } catch (e) {
+      /* ignore */
+    }
+  }
+
+  /* 触屏 UI 单一事实源：JS 决定，CSS 通过 <html class="touch-ui"> 消费，
+   * 不再出现「脚本按 ontouchstart 显示按键、样式按 pointer:coarse 排版」的分裂。 */
+  function applyTouchMode(on) {
+    const html = document.documentElement
+    if (html && html.classList) {
+      if (on) html.classList.add('touch-ui')
+      else html.classList.remove('touch-ui')
+    }
+    for (const id of ['touch-pad', 'action-pad']) {
+      const pad = document.getElementById(id)
+      if (!pad || !pad.classList) continue
+      if (on) pad.classList.remove('hidden')
+      else pad.classList.add('hidden')
+    }
+  }
+
+  /* 语言切换后重刷静态 aria 标签（模板里的标签只在 init 时写一次）。
+   * 全程容错：DOM 桩没有 document.querySelectorAll 时只更新容器级标签。 */
+  function refreshA11yLabels() {
+    const mm = document.getElementById('minimap')
+    if (mm) setAttrs(mm, { 'aria-label': LANG().t('打开游戏菜单') })
+    const pad = document.getElementById('touch-pad')
+    if (pad) setAttrs(pad, { 'aria-label': LANG().t('方向控制') })
+    const apad = document.getElementById('action-pad')
+    if (apad) setAttrs(apad, { 'aria-label': LANG().t('动作') })
+    const MAP = {
+      up: '向上',
+      down: '向下',
+      left: '向左',
+      right: '向右',
+      attack: '攻击',
+      wait: '等待一回合',
+      bomb: '投掷炸弹',
+    }
+    try {
+      if (typeof document.querySelectorAll !== 'function') return
+      const btns = document.querySelectorAll('[data-act]')
+      for (let i = 0; i < btns.length; i++) {
+        const b = btns[i]
+        const k = b && b.dataset && b.dataset.act
+        if (k && MAP[k]) setAttrs(b, { 'aria-label': LANG().t(MAP[k]) })
+      }
+    } catch (e) {
+      /* ignore */
     }
   }
 
@@ -124,6 +239,11 @@
       hh += `<span class="heart ${v >= 2 ? 'full' : v === 1 ? 'half' : 'empty'}"></span>`
     }
     hudEls.hearts.innerHTML = hh
+    // 读屏用户无法感知心形色块，补一个语义化描述
+    setAttrs(hudEls.hearts, {
+      role: 'img',
+      'aria-label': `${LANG().isEN() ? 'HP' : '生命'} ${Math.max(0, game.player.hp)}/${game.player.maxHp}`,
+    })
     const need = D.BAL.xpNeed(game.plv)
     hudEls.xpfill.style.width = `${Math.min(100, (game.xp / need) * 100)}%`
     hudEls.lv.textContent = `Lv.${game.plv}`
@@ -153,24 +273,141 @@
     banner.__t = setTimeout(() => b.classList.add('hidden'), dur || 2400)
   }
 
-  /* ---------------- 模态框基座 ---------------- */
-  function modal(contentEl) {
+  /* ---------------- 模态框基座 ----------------
+   * 语义化 + 焦点管理：
+   *   · role="dialog" / aria-modal / aria-label，读屏能识别为对话框；
+   *   · 打开时记住来源焦点并自动聚焦第一个可操作元素，关闭后焦点归还；
+   *   · Tab 在框内循环（焦点陷阱），不会跑到底层页面；
+   *   · Esc 由 opts.onEsc 决定语义；默认关闭（escCloses:false 时忽略，用于必须选择的弹窗）。
+   */
+  function modal(contentEl, opts) {
+    opts = opts || {}
     const layer = document.getElementById('modal-layer')
+    if (!layer) return () => {}
     layer.classList.remove('hidden')
     layer.innerHTML = ''
     const box = el('div', 'modal')
+    if (opts.label) setAttrs(box, { 'aria-label': opts.label })
+    setAttrs(layer, { role: 'dialog', 'aria-modal': 'true' })
     box.appendChild(contentEl)
     layer.appendChild(box)
-    return () => {
+
+    let restore = null
+    try {
+      restore = document.activeElement || null
+    } catch (e) {
+      restore = null
+    }
+
+    let closed = false
+    const close = () => {
+      if (closed) return
+      closed = true
       layer.classList.add('hidden')
       layer.innerHTML = ''
+      layer.onkeydown = null
+      setAttrs(layer, { role: '', 'aria-modal': '' })
+      delete layer.__esc
+      delete layer.__escBlocked
+      delete layer.__close
+      try {
+        if (restore && typeof restore.focus === 'function') restore.focus()
+      } catch (e) {
+        /* ignore */
+      }
+      restore = null
+    }
+    layer.__close = close
+    // onEsc 收到 close 句柄，便于「关闭 + 返回上一层」这类组合语义
+    layer.__esc = typeof opts.onEsc === 'function' ? () => opts.onEsc(close) : opts.escCloses === false ? null : close
+    // escCloses:false 的弹窗要「吞掉 Esc 但不关闭」（如必须抉择的天赋/结算）
+    layer.__escBlocked = opts.escCloses === false && typeof opts.onEsc !== 'function'
+
+    // 焦点陷阱：Tab / Shift+Tab 在对话框内循环。
+    // 用 onkeydown 赋值而非 addEventListener —— layer 元素跨弹窗复用，
+    // 后者会在每次打开时累积监听器。
+    layer.onkeydown = (ev) => {
+      const isTab = ev.key === 'Tab' || ev.code === 'Tab'
+      if (!isTab) return
+      const list = focusables(box)
+      if (list.length < 2) return
+      const first = list[0]
+      const last = list[list.length - 1]
+      let active = null
+      try {
+        active = document.activeElement
+      } catch (e) {
+        active = null
+      }
+      if (ev.shiftKey && active === first) {
+        ev.preventDefault()
+        try {
+          last.focus()
+        } catch (e) {
+          /* ignore */
+        }
+      } else if (!ev.shiftKey && active === last) {
+        ev.preventDefault()
+        try {
+          first.focus()
+        } catch (e) {
+          /* ignore */
+        }
+      }
+    }
+
+    const list = focusables(box)
+    const target = opts.initialFocus && opts.initialFocus.focus ? opts.initialFocus : list[0]
+    if (target && typeof target.focus === 'function') {
+      try {
+        target.focus()
+      } catch (e) {
+        /* ignore */
+      }
+    }
+    return close
+  }
+
+  /* Esc 的统一出口：由输入泵在「有模态框」时调用，返回是否已消费 */
+  function handleModalEsc() {
+    const layer = document.getElementById('modal-layer')
+    if (!layer || layer.classList.contains('hidden')) return false
+    if (typeof layer.__esc === 'function') {
+      try {
+        layer.__esc()
+      } catch (e) {
+        /* ignore */
+      }
+      return true
+    }
+    // 必须抉择的弹窗：Esc 被吞掉，但不关闭
+    if (layer.__escBlocked) return true
+    if (typeof layer.__close === 'function') {
+      layer.__close()
+      return true
+    }
+    return true // 无处理者时也吞掉，避免穿透成暂停菜单
+  }
+
+  /* 内容在 modal() 之后才填充时（表格/列表逐项 append），补一次聚焦。
+   * 浏览器里让键盘用户一进来就有焦点；DOM 桩下 focusables 返回 []，无事发生。 */
+  function focusFirst(box) {
+    const list = focusables(box)
+    const t = list[0]
+    if (t && typeof t.focus === 'function') {
+      try {
+        t.focus()
+      } catch (e) {
+        /* ignore */
+      }
     }
   }
 
   /* ---------------- 天赋三选一 ---------------- */
   function openDraft(choices, reason, onPick) {
     const box = el('div', 'draft-box')
-    const close = modal(box)
+    // 天赋是必须做出的选择：Esc 不关闭，避免误触导致成长被跳过
+    const close = modal(box, { label: LANG().t('选择天赋'), escCloses: false })
     box.appendChild(el('h3', null, LANG().t(reason || '选择一项天赋')))
     const row = el('div', 'draft-row')
     choices.forEach((t, i) => {
@@ -183,13 +420,20 @@
       row.appendChild(card)
     })
     box.appendChild(row)
+    focusFirst(box)
   }
 
   /* ---------------- 商店 ---------------- */
   function openShop(stock, game, onBuy, onClose) {
     const en = LANG().isEN()
     const box = el('div', 'shop-box')
-    const close = modal(box)
+    const close = modal(box, {
+      label: en ? 'Echo Shop' : '回声商店',
+      onEsc: (closeFn) => {
+        closeFn()
+        onClose && onClose()
+      },
+    })
     const refresh = () => {
       box.innerHTML = `<h3>🏪 ${en ? 'Echo Shop' : '回声商店'} <span class="dim">（${en ? 'Gold' : '金币'} ◎${game.gold}）</span></h3>`
       const list = el('div', 'shop-list')
@@ -214,13 +458,15 @@
       box.appendChild(leave)
     }
     refresh()
+    focusFirst(box)
   }
 
   /* ---------------- 结算画面 ---------------- */
   function gameOver(sum, meta, onRetry, onTitle) {
     const en = LANG().isEN()
     const box = el('div', 'end-box')
-    const close = modal(box)
+    // 结算必须显式点「再次攀登 / 回到塔门」，Esc 不关闭
+    const close = modal(box, { label: en ? 'Run Over' : '本局结束', escCloses: false })
     box.appendChild(el('h2', 'dead-title', en ? 'The Tower kept you here' : '塔将你留在了这里'))
     box.appendChild(
       el(
@@ -254,11 +500,12 @@
     }
     row.append(again, home)
     box.appendChild(row)
+    focusFirst(box)
   }
   function victory(sum, onEndless, onTitle) {
     const en = LANG().isEN()
     const box = el('div', 'end-box win')
-    const close = modal(box)
+    const close = modal(box, { label: en ? 'Victory' : '登顶', escCloses: false })
     box.appendChild(el('h2', 'win-title', en ? '⟲ The First Echo falls silent' : '⟲ 初生回声归于寂静'))
     box.appendChild(
       el(
@@ -294,13 +541,14 @@
     }
     row.append(home)
     box.appendChild(row)
+    focusFirst(box)
   }
 
   /* ---------------- 暂停 / 帮助 ---------------- */
   function pauseMenu(game, opts) {
     const en = LANG().isEN()
     const box = el('div', 'pause-box')
-    const close = modal(box)
+    const close = modal(box, { label: en ? 'Paused' : '暂停' })
     box.appendChild(el('h3', null, en ? '⏸ Paused' : '⏸ 暂停'))
     const relicNames = game.relicIds.length
       ? game.relicIds
@@ -338,6 +586,7 @@
     })
     mkBtn(en ? '🌐 中文' : '🌐 English', () => {
       window.EchoLang.set(window.EchoLang.isEN() ? 'zh' : 'en')
+      refreshA11yLabels()
       close()
       pauseMenu(game, opts)
     })
@@ -350,11 +599,18 @@
       'ghost',
     )
     box.appendChild(row)
+    focusFirst(box)
   }
   function help(onClose) {
     const en = LANG().isEN()
     const box = el('div', 'help-box')
-    const close = modal(box)
+    /* 先填充内容再交给 modal()：这样自动聚焦能命中「明白了」按钮。
+     * onClose 旧实现被忽略，导致从暂停菜单进入帮助后回不到暂停，现改为统一返回路径。 */
+    let closeRef = null
+    const back = () => {
+      if (closeRef) closeRef()
+      onClose && onClose()
+    }
     if (en) {
       box.innerHTML = `
         <h3>❓ Climber's Guide</h3>
@@ -385,15 +641,15 @@
         </ul>`
     }
     const b = el('button', 'btn primary', en ? 'Got it' : '明白了')
-    b.onclick = () => close()
     box.appendChild(b)
+    closeRef = modal(box, { label: en ? "Climber's Guide" : '攀塔指南', onEsc: back })
+    b.onclick = back
   }
 
   /* ---------------- 存档导入/导出 ---------------- */
   function openSaveIO(opts) {
     const en = LANG().isEN()
     const box = el('div', 'saveio-box')
-    const close = modal(box)
     box.appendChild(el('h3', null, en ? '💾 Save Code' : '💾 存档码'))
     box.appendChild(
       el(
@@ -411,30 +667,37 @@
     box.appendChild(ta)
     const row = el('div', 'btn-row')
     const exp = el('button', 'btn', en ? '📋 Generate' : '📋 生成存档码')
+    const imp = el('button', 'btn primary', en ? '⬇ Import' : '⬇ 导入')
+    const backBtn = el('button', 'btn ghost', en ? '← Back' : '← 返回')
+    row.append(exp, imp, backBtn)
+    box.appendChild(row)
+
+    let close = null
+    const goBack = () => {
+      if (close) close()
+      opts.onBack && opts.onBack()
+    }
+    // 初始焦点落在文本框：键盘用户可直接粘贴
+    close = modal(box, { label: en ? 'Save Code' : '存档码', onEsc: goBack, initialFocus: ta })
+
     exp.onclick = () => {
       ta.value = opts.onExport() || ''
-      ta.focus()
-      ta.select()
+      try {
+        ta.focus()
+        ta.select()
+      } catch (e) {
+        /* ignore */
+      }
     }
-    const imp = el('button', 'btn primary', en ? '⬇ Import' : '⬇ 导入')
     imp.onclick = () => {
       const code = (ta.value || '').trim()
       if (!code) {
         toast(en ? 'Paste a code first' : '请先粘贴存档码')
         return
       }
-      if (opts.onImport(code)) {
-        close()
-        opts.onBack && opts.onBack()
-      }
+      if (opts.onImport(code)) goBack()
     }
-    const back = el('button', 'btn ghost', en ? '← Back' : '← 返回')
-    back.onclick = () => {
-      close()
-      opts.onBack && opts.onBack()
-    }
-    row.append(exp, imp, back)
-    box.appendChild(row)
+    backBtn.onclick = goBack
   }
 
   window.EchoUI = {
@@ -450,6 +713,9 @@
     pauseMenu,
     help,
     openSaveIO,
+    handleModalEsc,
+    coarsePointer,
+    refreshA11yLabels,
     get modalOpen() {
       const l = document.getElementById('modal-layer')
       return l && !l.classList.contains('hidden')

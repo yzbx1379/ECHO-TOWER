@@ -140,6 +140,25 @@
     明白了: 'Got it',
     // —— BOSS 横幅后缀 ——
     '— 击败它！': '— defeat it!',
+    // —— 无障碍标签（aria-label / 对话框名） ——
+    方向控制: 'Direction pad',
+    向上: 'Up',
+    向左: 'Left',
+    向右: 'Right',
+    向下: 'Down',
+    动作: 'Actions',
+    攻击: 'Attack',
+    等待一回合: 'Wait one turn',
+    投掷炸弹: 'Throw a bomb',
+    打开游戏菜单: 'Open game menu',
+    选择天赋: 'Choose a Talent',
+    回声商店: 'Echo Shop',
+    本局结束: 'Run Over',
+    登顶: 'Victory',
+    存档码: 'Save Code',
+    攀塔指南: "Climber's Guide",
+    暂停: 'Paused',
+    生命: 'HP',
   }
 
   function t(s) {

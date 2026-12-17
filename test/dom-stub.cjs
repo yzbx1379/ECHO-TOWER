@@ -27,9 +27,27 @@ function makeClassList() {
   }
 }
 let elementCount = 0
+/* 焦点桩：真实浏览器里 document.activeElement 由浏览器维护，
+ * 这里用模块级变量记录，供「模态框自动聚焦 / 关闭后归还焦点」等断言使用。 */
+let docActive = null
 function makeElement(tag) {
   const el = {
     tag,
+    tagName: String(tag || 'div').toUpperCase(),
+    attributes: {},
+    isContentEditable: false,
+    setAttribute(k, v) {
+      this.attributes[k] = String(v)
+    },
+    getAttribute(k) {
+      return Object.prototype.hasOwnProperty.call(this.attributes, k) ? this.attributes[k] : null
+    },
+    hasAttribute(k) {
+      return Object.prototype.hasOwnProperty.call(this.attributes, k)
+    },
+    removeAttribute(k) {
+      delete this.attributes[k]
+    },
     children: [],
     style: { setProperty() {}, removeProperty() {} },
     dataset: {},
@@ -126,8 +144,12 @@ function makeElement(tag) {
     querySelectorAll(sel) {
       return findIn(this, sel)
     },
-    focus() {},
-    blur() {},
+    focus() {
+      docActive = this
+    },
+    blur() {
+      if (docActive === this) docActive = null
+    },
     getBoundingClientRect() {
       return { left: 0, top: 0, width: 100, height: 30 }
     },
@@ -164,6 +186,12 @@ function findIn(root, sel) {
 }
 
 const documentStub = {
+  get activeElement() {
+    return docActive
+  },
+  set activeElement(v) {
+    docActive = v
+  },
   getElementById(id) {
     return registry[id] || null
   },
@@ -389,6 +417,116 @@ UI.gameOver(
   () => {},
 )
 ok(hasText(documentStub.getElementById('modal-layer'), '塔将你留在了这里'), '失败结算文案渲染')
+
+/* ---------------- 无障碍与键盘可用性回归 ----------------
+ * 这一组锁定三件容易被回归掉的行为：
+ *   1) 模态框具备 dialog 语义，且 Esc 语义按弹窗类型区分（必须抉择的不可关）；
+ *   2) 表单输入与按钮原生激活不被游戏输入泵抢走；
+ *   3) 触屏布局与按键由同一个判定驱动（<html class="touch-ui">）。
+ */
+{
+  const layer = documentStub.getElementById('modal-layer')
+  ok(layer.getAttribute('role') === 'dialog', '模态框具备 role=dialog')
+  ok(layer.getAttribute('aria-modal') === 'true', '模态框具备 aria-modal=true')
+  const endBox = layer.querySelector('.modal')
+  ok(
+    !!endBox && !!endBox.getAttribute('aria-label'),
+    `结算弹窗有 aria-label「${endBox && endBox.getAttribute('aria-label')}」`,
+  )
+  ok(UI.handleModalEsc() === true && !layer.classList.contains('hidden'), '结算弹窗 Esc 被吞掉但不关闭（必须显式选择）')
+
+  // 帮助弹窗：Esc 可关闭，并把控制权交回 onClose（旧实现会丢失暂停菜单）
+  let helpBack = 0
+  UI.help(() => helpBack++)
+  const helpBox = layer.querySelector('.help-box')
+  ok(!!helpBox, '帮助弹窗已打开')
+  UI.handleModalEsc()
+  ok(layer.classList.contains('hidden'), '帮助弹窗 Esc 可关闭')
+  ok(helpBack === 1, `帮助弹窗关闭后回调触发 ${helpBack} 次（返回上一层）`)
+
+  // 天赋弹窗：必须选择，Esc 不关闭
+  UI.openDraft([D.TALENTS[0], D.TALENTS[1], D.TALENTS[2]], 'Esc 测试', () => {})
+  UI.handleModalEsc()
+  ok(!layer.classList.contains('hidden'), '天赋弹窗 Esc 不关闭（避免跳过成长）')
+  findIn(layer, '.draft-card')[0].click()
+
+  // 可编辑元素内的按键不进入输入泵
+  const C = window.EchoCore
+  C.clearActions()
+  {
+    const ta = { tagName: 'TEXTAREA', isContentEditable: false }
+    let prevented = false
+    const ev = {
+      code: 'KeyW',
+      repeat: false,
+      target: ta,
+      preventDefault() {
+        prevented = true
+      },
+    }
+    ;(winListeners['keydown'] || []).forEach((f) => f(ev))
+    ok(C.popAction() == null && !prevented, '输入框内输入 W 不被游戏拦截（存档码可正常打字）')
+  }
+  // 但输入框里的 Esc 仍要能关闭弹窗（它不产生文本，是通用取消键）
+  {
+    const ta = { tagName: 'TEXTAREA', isContentEditable: false }
+    const ev = {
+      code: 'Escape',
+      repeat: false,
+      target: ta,
+      preventDefault() {},
+    }
+    ;(winListeners['keydown'] || []).forEach((f) => f(ev))
+    const got = C.popAction()
+    ok(got && got.action === 'pause', `输入框内 Esc 仍进入暂停通道 (${got && got.action})`)
+  }
+  // 按钮上的空格/回车交还浏览器做原生激活
+  {
+    const btn = { tagName: 'BUTTON' }
+    let prevented = false
+    const ev = {
+      code: 'Space',
+      repeat: false,
+      target: btn,
+      preventDefault() {
+        prevented = true
+      },
+    }
+    ;(winListeners['keydown'] || []).forEach((f) => f(ev))
+    ok(!prevented && C.popAction() == null, '焦点在按钮上时空格不被拦截（键盘可点按钮）')
+  }
+  // 游戏区域（body）上的空格仍然是「等待」
+  {
+    const ev = { code: 'Space', repeat: false, target: { tagName: 'BODY' }, preventDefault() {} }
+    ;(winListeners['keydown'] || []).forEach((f) => f(ev))
+    const got = C.popAction()
+    ok(got && got.action === 'wait', `非表单上的空格仍为等待 (${got && got.action})`)
+  }
+
+  // 触屏：JS 判定结果与 <html class="touch-ui"> 及按键可见性三者一致
+  {
+    const coarse = UI.coarsePointer()
+    const hasClass = documentStub.documentElement.classList.contains('touch-ui')
+    const padHidden = documentStub.getElementById('touch-pad').classList.contains('hidden')
+    ok(
+      hasClass === coarse && padHidden === !coarse,
+      `触屏判定一致：coarse=${coarse} / class=${hasClass} / 按键隐藏=${padHidden}`,
+    )
+    // 桩不解析 innerHTML 内的属性，改为对装配模板做静态断言
+    const uiHtml = documentStub.getElementById('ui-root')._inner
+    ok(/class="tp-up"[^>]*aria-label="向上"/.test(uiHtml), '方向键具备 aria-label（读屏可读）')
+    ok(/id="touch-pad"[^>]*role="group"/.test(uiHtml), '触屏方向键为语义分组 role=group')
+    ok(/id="toasts"[^>]*aria-live="polite"/.test(uiHtml), '提示条为 aria-live=polite')
+    ok(/id="banner"[^>]*aria-live="polite"/.test(uiHtml), '楼层横幅为 aria-live=polite')
+  }
+
+  // 画布语义：floor start 后 aria-label 应带楼层信息
+  {
+    const cv = documentStub.getElementById('game')
+    const label = cv.getAttribute('aria-label')
+    ok(!!label && /回声之塔|Echo Tower/.test(label), `画布 aria-label 已设置：「${label}」`)
+  }
+}
 
 /* 国际化：切到英文后 toast 应自动翻译 */
 window.EchoLang.set('en')
