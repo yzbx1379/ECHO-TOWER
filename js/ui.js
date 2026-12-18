@@ -579,7 +579,9 @@
       close()
       help(() => pauseMenu(game, opts))
     })
-    mkBtn(opts.muted ? '🔇 Sound: On' : en ? '🔊 Sound: Off' : '🔊 声音：开', () => {
+    // 文案反映「当前状态」，与标题界面一致；旧实现这行把静音态写死成英文，
+    // 且文字与图标互相矛盾（🔇 却写 Sound: On）。
+    mkBtn(opts.muted ? LANG().t('🔇 声音：关') : LANG().t('🔊 声音：开'), () => {
       close()
       opts.toggleMute()
       pauseMenu(game, opts)

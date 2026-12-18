@@ -198,7 +198,8 @@
     mk(en ? '◈ Monuments (Dust Charms)' : '◈ 塔碑（回尘护符）', charmScreen)
     mk(en ? '? How to Play' : '? 攀塔指南', () => UI.help())
     mk(
-      meta.muted ? (en ? '🔊 Sound: On' : '🔇 声音：关') : en ? '🔊 Sound: Off' : '🔊 声音：开',
+      // 与暂停菜单统一：图标与文案都反映「当前状态」
+      meta.muted ? L.t('🔇 声音：关') : L.t('🔊 声音：开'),
       () => {
         meta.muted = !meta.muted
         A.setMuted(meta.muted)

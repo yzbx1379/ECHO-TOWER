@@ -528,6 +528,18 @@ ok(hasText(documentStub.getElementById('modal-layer'), '塔将你留在了这里
   }
 }
 
+/* 暂停菜单的声音开关：文案须反映当前状态，且中文模式下不能漏英文
+ * （旧实现静音分支写死 '🔇 Sound: On'，文字还与图标矛盾） */
+{
+  const layer = documentStub.getElementById('modal-layer')
+  UI.pauseMenu(game, { muted: true, toggleMute() {}, quit() {} })
+  ok(hasText(layer, '声音：关'), '暂停菜单静音态显示「声音：关」')
+  ok(!hasText(layer, 'Sound: On'), '暂停菜单静音态不含写死的英文')
+  UI.pauseMenu(game, { muted: false, toggleMute() {}, quit() {} })
+  ok(hasText(layer, '声音：开'), '暂停菜单非静音态显示「声音：开」')
+  UI.handleModalEsc() // 收掉，避免影响后续用例
+}
+
 /* 国际化：切到英文后 toast 应自动翻译 */
 window.EchoLang.set('en')
 UI.toast('⚙ 机关栅栏开启了！')

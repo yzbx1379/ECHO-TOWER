@@ -301,3 +301,5 @@ npm run test:perf                 # 渲染性能护栏 3 项
 | 2026-12-17 | ♿ **无障碍静态资源**:`aria-live="polite"` 提示条与横幅、生命值 `aria-label`、虚拟按键中英 `aria-label`(16 条新词条入 i18n DICT)、小地图 `role=button`+`tabindex`+回车/空格唤菜单、`:focus-visible` 描边、`.sr-only` 工具类 |
 | 2026-12-17 | 📊 项数:dom-stub 68/80/80→**86/98/98**(+18 无障碍/键盘断言);gen 12950/12950、sim 3 种子、combat/echo/static/i18n/docs 全绿、lint 0 error/0 warning、format:check 通过 |
 | 2026-12-17 | 🌐 **真浏览器实测闭环**(权限放开后跑通):`npm run smoke:browser` **28/28 通过、控制台零错误**,触屏项确认 `touch-ui` 判定成立(方向 4 / 动作 3 可见且事件进入输入泵);另用一次性探针在 Chromium 实测本轮改动 **17/17**:Tab 聚焦按钮后空格可激活、画布 aria-label 带楼层、Esc 开关暂停、dialog 语义、自动聚焦进弹窗、关闭归还焦点、天赋弹窗 Esc 不关闭、存档码框手打 `wasd` 未被吞、Esc 可关存档码弹窗、连按 12 次 Tab 焦点不出弹窗、live region 生效。探针跑完即删,不留仓库 |
+| 2026-12-18 | 🐛 **修声音开关文案**:暂停菜单的静音分支写死英文 `'🔇 Sound: On'` 且文字与图标矛盾(🔇 却说 On);标题界面英文模式措辞也反了(未静音显示 Sound: Off)。统一为「图标+文案都反映当前状态」并走 `t()` 字典,顺带修 DICT 里 `🔇 声音：关` 的译文图标;dom-stub 加 3 条断言(中文模式静音态显示「声音：关」、不含写死英文、非静音态「声音：开」) |
+| 2026-12-18 | 📊 项数:dom-stub 86/98/98→**89/101/101**;gen 12950/12950、sim 3 种子、combat/echo/static/i18n/docs 全绿、smoke 28/28、lint 0-0、format:check 通过 |

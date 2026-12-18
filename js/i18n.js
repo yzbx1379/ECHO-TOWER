@@ -92,7 +92,7 @@
     '◈ 塔碑（回尘护符）': '◈ Monuments (Dust Charms)',
     '? 攀塔指南': '? How to Play',
     '🔊 声音：开': '🔊 Sound: On',
-    '🔇 声音：关': '🔊 Sound: Off',
+    '🔇 声音：关': '🔇 Sound: Off',
     '🌐 Language：中文': '🌐 Language: English',
     '方向键/WASD 移动 · 空格等待 · J/F 攻击 · Esc 暂停': 'Arrows/WASD move · Space wait · J/F attack · Esc pause',
     // —— 职业 ——
